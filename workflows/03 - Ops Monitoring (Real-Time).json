@@ -1,0 +1,279 @@
+{
+  "name": "03 - Ops Monitoring (Real-Time)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "review-webhook",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "2fb72588-fd38-4e71-9b50-20059390529b",
+      "name": "Mock Webhook (Review Input)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [
+        192,
+        512
+      ],
+      "webhookId": "ops-monitoring"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://6abf-105-113-112-93.ngrok-free.app/api/v1/process-review",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body || $json }}",
+        "options": {}
+      },
+      "id": "daf7044d-178e-4605-96db-0bede8ec6b96",
+      "name": "Process Review (API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        384,
+        512
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"accepted\", \"message\": \"Review received and processing\", \"review_id\": $json.review_id || $json.reviewer_id, \"timestamp\": new Date().toISOString() } }}",
+        "options": {}
+      },
+      "id": "6d8b142d-ad25-4889-8dd1-2e61c25bee75",
+      "name": "Quick Acknowledgment",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        592,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://6abf-105-113-112-93.ngrok-free.app/api/v1/prepare-slack",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "553f2564-f7fa-4ca3-aec1-d15e2e97d5e7",
+      "name": "Prepare Slack Message (API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        832,
+        512
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0AFCJA8DKN",
+          "mode": "list",
+          "cachedResultName": "voc-approvals"
+        },
+        "text": "={{ $json.alert_type === 'escalation' ? `🚨 *HIGH PRIORITY ESCALATION*\\n\\n*Review:* ${$json.review_text}\\n*Rating:* ${$json.rating || 'N/A'} stars\\n*Product:* ${$json.product || 'Unknown'}\\n*Reason:* ${$json.guardrail_reason || $json.escalation_reason || 'High severity'}\\n*Action Required:* ${$json.action_required || 'Human review needed'}` : `📝 *Response Approval Needed*\\n\\n*Review:* ${$json.review_text}\\n*Rating:* ${$json.rating || 'N/A'} stars\\n*Classification:* ${$json.taxonomy_summary || 'Unknown'}\\n\\n*Draft Response:*\\n${$json.draft_response || 'Response pending'}\\n\\n*Next Steps:* ${$json.next_steps || 'support@gruns.co'}\\n\\nPlease approve or edit this response.` }}",
+        "otherOptions": {}
+      },
+      "id": "a2762fae-4f7d-468b-ba58-587926a36804",
+      "name": "Slack Notification",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [
+        1056,
+        512
+      ],
+      "webhookId": "ce20956d-fa50-4bf6-9764-fed7b1d94de5",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "YWWDDjbUDHnmfqK5",
+          "name": "Slack account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare SlackNotification data for database insertion\n// Get data from Prepare Slack Message (API) node (input to Slack)\nconst slackInput = $('Prepare Slack Message (API)').item.json;\n\n// Get Slack API response\nconst slackResponse = $input.item.json;\n\n// Extract data\nconst reviewId = slackInput.review_id;\nconst alertType = slackInput.alert_type || 'response_approval';\n\n// Channel from Slack response or use the channel ID we sent to\nconst channel = slackResponse.channel || slackResponse.channel || 'voc-approvals';\n\n// Slack timestamp from response\nconst slackTs = slackResponse.ts || slackResponse.message?.ts || slackResponse.message_ts || null;\n\n// Message sent status (ok field from Slack API)\nconst messageSent = slackResponse.ok === true || (slackResponse.ok !== false && slackTs !== null);\n\nreturn {\n  json: {\n    review_id: reviewId,\n    alert_type: alertType,\n    channel: channel,\n    slack_ts: slackTs,\n    message_sent: messageSent\n  }\n};"
+      },
+      "id": "77bc5a57-3b2e-4e27-91f9-c6ea8bea5c85",
+      "name": "Prepare Slack Notification Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=INSERT INTO \"Grunsco\".slack_notifications (\n  review_fk, alert_type, channel, message_sent, slack_ts, sent_at\n)\nSELECT \n  id,\n  '{{ $json.alert_type }}',\n  '{{ $json.channel }}',\n  {{ $json.message_sent }},\n  {{ $json.slack_ts ? \"'\" + $json.slack_ts + \"'\" : 'NULL' }},\n  NOW()\nFROM \"Grunsco\".review_ingestions\nWHERE review_id = '{{ $json.review_id }}'\nRETURNING id;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1568,
+        512
+      ],
+      "id": "7ebb5424-6fbe-46e4-b093-6437c06cc3d8",
+      "name": "Store Slack Notification",
+      "credentials": {
+        "postgres": {
+          "id": "PWOx1d61bmafIzJ0",
+          "name": "Postgres account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://6abf-105-113-112-93.ngrok-free.app/api/v1/store-analytics",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"review_id\": $('Process Review (API)').item.json.review_id || $('Prepare Slack Message (API)').item.json.review_id,\n  \"workflow_name\": \"03 - Ops Monitoring (Real-Time)\",\n  \"execution_id\": $execution.id,\n  \"status\": \"success\",\n  \"started_at\": $execution.startedAt,\n  \"finished_at\": new Date().toISOString(),\n  \"error_message\": null,\n  \"error_node\": null,\n  \"metadata\": {}\n} }}",
+        "options": {}
+      },
+      "id": "cded7c17-d946-4d93-9ad4-1e51b5845759",
+      "name": "Store Analytics (API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1824,
+        512
+      ],
+      "continueOnFail": true
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Mock Webhook (Review Input)": {
+      "main": [
+        [
+          {
+            "node": "Process Review (API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Review (API)": {
+      "main": [
+        [
+          {
+            "node": "Quick Acknowledgment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quick Acknowledgment": {
+      "main": [
+        [
+          {
+            "node": "Prepare Slack Message (API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Slack Message (API)": {
+      "main": [
+        [
+          {
+            "node": "Slack Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack Notification": {
+      "main": [
+        [
+          {
+            "node": "Prepare Slack Notification Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Slack Notification Data": {
+      "main": [
+        [
+          {
+            "node": "Store Slack Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Slack Notification": {
+      "main": [
+        [
+          {
+            "node": "Store Analytics (API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "ed849876-cf2b-4e88-9363-0f3c69da3049",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b4251283765221df113b27a4c3a944af61e88488cd16737a40b3bfdfac86ad80"
+  },
+  "id": "S4LnjJlJwpGKQjpw",
+  "tags": []
+}

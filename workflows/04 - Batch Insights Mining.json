@@ -1,0 +1,368 @@
+{
+  "name": "04 - Batch Insights Mining",
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://6abf-105-113-112-93.ngrok-free.app/api/v1/batch/process-batch",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "dbefb9de-2d23-46d7-b67f-6bb6e2b2278c",
+      "name": "Process Batch (API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2080,
+        0
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "check-status",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d32b7d1d-1198-4978-9686-9ad2a6902c00",
+      "name": "Check if Complete",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2528,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://6abf-105-113-112-93.ngrok-free.app/api/v1/batch/batch-status/{{ $json.job_id }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "d47df741-5d70-4955-a175-179f84b53cde",
+      "name": "Poll Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2336,
+        0
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "amount": 2
+      },
+      "id": "7d893b2c-2949-4ae4-9064-b0ee84931279",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2448,
+        192
+      ],
+      "webhookId": "8382733f-e329-4c84-bca7-5d5d8f785641"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0AF8USUKS6",
+          "mode": "list",
+          "cachedResultName": "all-grunsco"
+        },
+        "messageType": "block",
+        "blocksUi": "={{ $json.result.slack_message.blocks }}",
+        "text": "={{ $json.result.slack_message.text }}",
+        "otherOptions": {}
+      },
+      "id": "6d01792c-76ea-45b1-adb0-21e75f498ed6",
+      "name": "Send Slack Message",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [
+        2736,
+        0
+      ],
+      "webhookId": "ce20956d-fa50-4bf6-9764-fed7b1d94de5",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "YWWDDjbUDHnmfqK5",
+          "name": "Slack account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare SlackNotification data for database insertion\nconst statusData = $input.item.json;\nconst slackMessage = statusData.result?.slack_message || {};\nconst batchData = statusData.result?.summary || {};\n\n// Extract data from status\nconst batchDate = statusData.result?.summary?.total_reviews ? new Date().toISOString().split('T')[0] : null;\nconst channel = 'all-grunsco';\nconst alertType = 'batch_completion';\n\nreturn {\n  json: {\n    alert_type: alertType,\n    channel: channel,\n    message_sent: true,\n    slack_ts: null,\n    batch_date: batchDate,\n    total_reviews: batchData.total_reviews || 0,\n    batch_insight_id: statusData.result?.batch_insight_id || null\n  }\n};"
+      },
+      "id": "0d8a1150-1508-4ba5-aca3-48679e62ace2",
+      "name": "Prepare Slack Notification Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2928,
+        0
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=INSERT INTO \"Grunsco\".slack_notifications (\n  review_fk, alert_type, channel, message_sent, slack_ts, sent_at\n)\nVALUES (\n  NULL,\n  '{{ $json.alert_type }}',\n  '{{ $json.channel }}',\n  {{ $json.message_sent }},\n  NULL,\n  NOW()\n)\nRETURNING id;",
+        "options": {}
+      },
+      "id": "9574bc3a-1d70-4dc7-be80-d908b7bea6e6",
+      "name": "Store Slack Notification",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        3136,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "PWOx1d61bmafIzJ0",
+          "name": "Postgres account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://6abf-105-113-112-93.ngrok-free.app/api/v1/store-analytics",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"review_id\": \"batch-\" + $execution.id,\n  \"workflow_name\": \"04 - Batch Insights Mining\",\n  \"execution_id\": $execution.id,\n  \"status\": \"success\",\n  \"started_at\": $execution.startedAt,\n  \"finished_at\": new Date().toISOString(),\n  \"error_message\": null,\n  \"error_node\": null,\n  \"metadata\": {\n    \"batch_date\": $('Prepare Slack Notification Data').item.json.batch_date,\n    \"total_reviews\": $('Prepare Slack Notification Data').item.json.total_reviews,\n    \"batch_insight_id\": $('Prepare Slack Notification Data').item.json.batch_insight_id\n  }\n} }}",
+        "options": {}
+      },
+      "id": "24ca2ed3-0f29-468c-96fa-b833843d0e41",
+      "name": "Store Workflow Execution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3328,
+        0
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        1712,
+        0
+      ],
+      "id": "5deea75f-c0da-4126-afa8-e2422bea2d2b",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "1wv2FlpMS8jqTxXKxAPgN5lTFMNRu97Ik",
+          "mode": "list",
+          "cachedResultName": "test_reviews_10.csv",
+          "cachedResultUrl": "https://drive.google.com/file/d/1wv2FlpMS8jqTxXKxAPgN5lTFMNRu97Ik/view?usp=drivesdk"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1888,
+        0
+      ],
+      "id": "883522c6-0ff2-428f-8895-29b9b8069160",
+      "name": "Download file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "2TQxxz5nAU5Smzp3",
+          "name": "Google Drive account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Process Batch (API)": {
+      "main": [
+        [
+          {
+            "node": "Poll Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll Status": {
+      "main": [
+        [
+          {
+            "node": "Check if Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check if Complete": {
+      "main": [
+        [
+          {
+            "node": "Send Slack Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Poll Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Slack Message": {
+      "main": [
+        [
+          {
+            "node": "Prepare Slack Notification Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Slack Notification Data": {
+      "main": [
+        [
+          {
+            "node": "Store Slack Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Slack Notification": {
+      "main": [
+        [
+          {
+            "node": "Store Workflow Execution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Download file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download file": {
+      "main": [
+        [
+          {
+            "node": "Process Batch (API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "861c0c8b-44d2-4130-9892-e30f80d25091",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b4251283765221df113b27a4c3a944af61e88488cd16737a40b3bfdfac86ad80"
+  },
+  "id": "wign4FXDC3eqoln1",
+  "tags": []
+}

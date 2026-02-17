@@ -1,0 +1,593 @@
+{
+  "name": "05 - Dashboard Charts (Scheduled)",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT sentiment, COUNT(*) AS count FROM \"Grunsco\".review_classifications WHERE classified_at >= NOW() - INTERVAL '7 days' GROUP BY sentiment ORDER BY count DESC;",
+        "options": {}
+      },
+      "id": "8a3f6e26-96a8-4c03-baa4-e0a024fac75d",
+      "name": "Query: Sentiment Distribution",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2320,
+        1536
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "PWOx1d61bmafIzJ0",
+          "name": "Postgres account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT jsonb_array_elements_text(topics::jsonb) AS topic, COUNT(*) AS count FROM \"Grunsco\".review_classifications WHERE classified_at >= NOW() - INTERVAL '7 days' GROUP BY topic ORDER BY count DESC LIMIT 10;",
+        "options": {}
+      },
+      "id": "3ec21879-0956-4175-9437-ed2f44540196",
+      "name": "Query: Top Topics",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2336,
+        1728
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "PWOx1d61bmafIzJ0",
+          "name": "Postgres account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT DATE(ingested_at) AS day, COUNT(*) AS review_count FROM \"Grunsco\".review_ingestions WHERE ingested_at >= NOW() - INTERVAL '30 days' GROUP BY DATE(ingested_at) ORDER BY day ASC;",
+        "options": {}
+      },
+      "id": "0a8511bc-250c-4810-b9d4-b1813cfd7a13",
+      "name": "Query: Reviews Over Time",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2336,
+        1888
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "PWOx1d61bmafIzJ0",
+          "name": "Postgres account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT severity, COUNT(*) AS count FROM \"Grunsco\".review_classifications WHERE classified_at >= NOW() - INTERVAL '7 days' GROUP BY severity ORDER BY count DESC;",
+        "options": {}
+      },
+      "id": "c8b789e1-7f1a-46f2-b56e-e9f3fea7589f",
+      "name": "Query: Severity Distribution",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2336,
+        2064
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "PWOx1d61bmafIzJ0",
+          "name": "Postgres account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT rating, COUNT(*) AS count FROM \"Grunsco\".review_ingestions WHERE rating IS NOT NULL AND ingested_at >= NOW() - INTERVAL '7 days' GROUP BY rating ORDER BY rating ASC;",
+        "options": {}
+      },
+      "id": "f8f4a355-4031-4553-acc8-82832e71bfb4",
+      "name": "Query: Rating Distribution",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2320,
+        2240
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "PWOx1d61bmafIzJ0",
+          "name": "Postgres account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform sentiment data for Doughnut chart\n// Get rows from this specific query\n// Handle both single item (array) and multiple items\nconst inputData = $input.item.json;\nconst rows = Array.isArray(inputData) ? inputData : $input.all().map(item => item.json);\nconst labels = rows.map(r => r.sentiment || 'unknown');\nconst data = rows.map(r => parseInt(r.count) || 0);\n\nreturn {\n  json: {\n    chartType: \"doughnut\",\n    chartName: \"sentiment\",\n    title: \"Sentiment Distribution\",\n    labels: labels,\n    datasets: [{\n      label: \"Sentiment Distribution\",\n      data: data\n    }]\n  }\n};"
+      },
+      "id": "fce0b198-a380-45f3-b127-50bea7c238f0",
+      "name": "Transform: Sentiment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2544,
+        1632
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform topics data for Bar chart\n// Get rows from this specific query\n// Handle both single item (array) and multiple items\nconst inputData = $input.item.json;\nconst rows = Array.isArray(inputData) ? inputData : $input.all().map(item => item.json);\nconst labels = rows.map(r => r.topic || 'unknown');\nconst data = rows.map(r => parseInt(r.count) || 0);\n\nreturn {\n  json: {\n    chartType: \"bar\",\n    chartName: \"topics\",\n    title: \"Top Topics\",\n    labels: labels,\n    datasets: [{\n      label: \"Topic Count\",\n      data: data\n    }]\n  }\n};"
+      },
+      "id": "08e9b636-d6b8-4292-b1d0-6686649259df",
+      "name": "Transform: Top Topics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2544,
+        1792
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform reviews over time data for Line chart\n// Get rows from this specific query\n// Handle both single item (array) and multiple items\nconst inputData = $input.item.json;\nconst rows = Array.isArray(inputData) ? inputData : $input.all().map(item => item.json);\nconst labels = rows.map(r => {\n  const date = new Date(r.day);\n  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });\n});\nconst data = rows.map(r => parseInt(r.review_count) || 0);\n\nreturn {\n  json: {\n    chartType: \"line\",\n    chartName: \"reviewsTime\",\n    title: \"Reviews Over Time\",\n    labels: labels,\n    datasets: [{\n      label: \"Reviews per Day\",\n      data: data\n    }]\n  }\n};"
+      },
+      "id": "3048385c-4323-4eb8-be43-0057501bbbf0",
+      "name": "Transform: Reviews Over Time",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2544,
+        1952
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform severity data for Doughnut chart\n// Get rows from this specific query\n// Handle both single item (array) and multiple items\nconst inputData = $input.item.json;\nconst rows = Array.isArray(inputData) ? inputData : $input.all().map(item => item.json);\nconst labels = rows.map(r => r.severity || 'unknown');\nconst data = rows.map(r => parseInt(r.count) || 0);\n\nreturn {\n  json: {\n    chartType: \"doughnut\",\n    chartName: \"severity\",\n    title: \"Severity Distribution\",\n    labels: labels,\n    datasets: [{\n      label: \"Severity Distribution\",\n      data: data\n    }]\n  }\n};"
+      },
+      "id": "0197d3ce-dd3e-4747-92f9-11a4656bf316",
+      "name": "Transform: Severity",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2544,
+        2128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform rating data for Pie chart\n// Get rows from this specific query\n// Handle both single item (array) and multiple items\nconst inputData = $input.item.json;\nconst rows = Array.isArray(inputData) ? inputData : $input.all().map(item => item.json);\nconst labels = rows.map(r => `${r.rating} stars`);\nconst data = rows.map(r => parseInt(r.count) || 0);\n\nreturn {\n  json: {\n    chartType: \"pie\",\n    chartName: \"rating\",\n    title: \"Rating Distribution\",\n    labels: labels,\n    datasets: [{\n      label: \"Rating Distribution\",\n      data: data\n    }]\n  }\n};"
+      },
+      "id": "bd6eb298-9a10-43c8-b15f-19fc8c9fb1cf",
+      "name": "Transform: Rating",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2544,
+        2304
+      ]
+    },
+    {
+      "parameters": {
+        "chartType": "={{ $json.chartType }}",
+        "labelsMode": "array",
+        "labelsArray": "={{ $json.labels }}",
+        "data": "={{ $json.datasets[0].data }}",
+        "chartOptions": {},
+        "datasetOptions": {}
+      },
+      "id": "36e8a570-fe0a-448c-acb4-5d576cd49fe6",
+      "name": "QuickChart: Sentiment",
+      "type": "n8n-nodes-base.quickChart",
+      "typeVersion": 1,
+      "position": [
+        2736,
+        1616
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "chartType": "={{ $json.chartType }}",
+        "labelsMode": "array",
+        "labelsArray": "={{ $json.labels }}",
+        "data": "={{ $json.datasets[0].data }}",
+        "chartOptions": {},
+        "datasetOptions": {}
+      },
+      "id": "ab47f002-e4a1-4fb4-80da-10d4be0d78e0",
+      "name": "QuickChart: Top Topics",
+      "type": "n8n-nodes-base.quickChart",
+      "typeVersion": 1,
+      "position": [
+        2736,
+        1776
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "chartType": "={{ $json.chartType }}",
+        "labelsMode": "array",
+        "labelsArray": "={{ $json.labels }}",
+        "data": "={{ $json.datasets[0].data }}",
+        "chartOptions": {},
+        "datasetOptions": {}
+      },
+      "id": "b538b1b6-2119-4487-8fc3-5c0c8e141be6",
+      "name": "QuickChart: Reviews Over Time",
+      "type": "n8n-nodes-base.quickChart",
+      "typeVersion": 1,
+      "position": [
+        2736,
+        1920
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "chartType": "={{ $json.chartType }}",
+        "labelsMode": "array",
+        "labelsArray": "={{ $json.labels }}",
+        "data": "={{ $json.datasets[0].data }}",
+        "chartOptions": {},
+        "datasetOptions": {}
+      },
+      "id": "0b0f6cc9-d1d6-40bf-a1c0-b78f31a83d4a",
+      "name": "QuickChart: Severity",
+      "type": "n8n-nodes-base.quickChart",
+      "typeVersion": 1,
+      "position": [
+        2736,
+        2096
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "chartType": "={{ $json.chartType }}",
+        "labelsMode": "array",
+        "labelsArray": "={{ $json.labels }}",
+        "data": "={{ $json.datasets[0].data }}",
+        "chartOptions": {},
+        "datasetOptions": {}
+      },
+      "id": "e2c269de-b4ce-4cea-9c6c-386b3c7c9c18",
+      "name": "QuickChart: Rating",
+      "type": "n8n-nodes-base.quickChart",
+      "typeVersion": 1,
+      "position": [
+        2752,
+        2240
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        2016,
+        1920
+      ],
+      "id": "cc8053d1-8d04-4582-babf-2ebad6fb8ef0",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "numberInputs": 5
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3024,
+        1904
+      ],
+      "id": "d165ab38-1b97-4d4d-8527-43a6c079fbbd",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "batchSize": 5,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        3232,
+        1952
+      ],
+      "id": "421b5c20-f639-4d09-9f6f-92f19dfca064",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "file",
+        "options": {
+          "channelId": "C0AF8USUKS6",
+          "fileName": "=={{ 'chart'-$json.chart.type }}-{{ $now.format('yyyy-MM-dd-HHmmss') }}.png"
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        3440,
+        2048
+      ],
+      "id": "3c72bdb2-8aff-4f44-9e61-7d4e2f5103da",
+      "name": "Upload a file1",
+      "webhookId": "a128550c-9968-4ecd-ac3a-b6bf69031d3a",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "YWWDDjbUDHnmfqK5",
+          "name": "Slack account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Query: Sentiment Distribution": {
+      "main": [
+        [
+          {
+            "node": "Transform: Sentiment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query: Top Topics": {
+      "main": [
+        [
+          {
+            "node": "Transform: Top Topics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query: Reviews Over Time": {
+      "main": [
+        [
+          {
+            "node": "Transform: Reviews Over Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query: Severity Distribution": {
+      "main": [
+        [
+          {
+            "node": "Transform: Severity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query: Rating Distribution": {
+      "main": [
+        [
+          {
+            "node": "Transform: Rating",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform: Sentiment": {
+      "main": [
+        [
+          {
+            "node": "QuickChart: Sentiment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform: Top Topics": {
+      "main": [
+        [
+          {
+            "node": "QuickChart: Top Topics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform: Reviews Over Time": {
+      "main": [
+        [
+          {
+            "node": "QuickChart: Reviews Over Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform: Severity": {
+      "main": [
+        [
+          {
+            "node": "QuickChart: Severity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform: Rating": {
+      "main": [
+        [
+          {
+            "node": "QuickChart: Rating",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QuickChart: Sentiment": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QuickChart: Top Topics": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Query: Sentiment Distribution",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query: Top Topics",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query: Reviews Over Time",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query: Severity Distribution",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query: Rating Distribution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QuickChart: Severity": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "QuickChart: Reviews Over Time": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "QuickChart: Rating": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Upload a file1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload a file1": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "9f8c641d-851b-47b2-83fa-8e923a5cefe5",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b4251283765221df113b27a4c3a944af61e88488cd16737a40b3bfdfac86ad80"
+  },
+  "id": "RcCTmDl6oGMNAOjZ",
+  "tags": []
+}
